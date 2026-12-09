@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1f23"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Roof Takeoff">
+<title>Roof Takeoff</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<style>
+/* VOICE: shop-floor practical. IDEA: a takeoff sheet clipped to a satellite photo.
+   COLOUR: charcoal steel, galvalume silver, safety orange. TYPE: Barlow. LAYOUT: map left, takeoff sheet right. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f5f6,#15181b);--card:light-dark(#fff,#1e2226);--ink:light-dark(#16191c,#eef0f2);--mut:light-dark(#5d666f,#9aa3ab);--line:light-dark(#dde1e5,#2e343a);--acc:#ff6a13;--steel:#1b1f23}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Barlow,system-ui,sans-serif;display:flex;flex-direction:column}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header{background:var(--steel);color:#fff;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 14px}
+header h1{font:700 24px/1 'Barlow Condensed',sans-serif;margin:0 8px 0 0;letter-spacing:.3px}
+header h1 b{color:var(--acc)}
+.srch{display:flex;flex:1 1 320px;gap:6px}
+input,select,button{font:inherit;font-size:16px}
+input,select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px 10px;min-height:40px}
+header input{flex:1}
+button{min-height:40px;border:0;border-radius:6px;padding:8px 14px;background:#3a4148;color:#fff;cursor:pointer;font-weight:600}
+button.go{background:var(--acc)}button.on{outline:3px solid var(--acc)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:1px}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 440px;min-height:0}
+#mapwrap{position:relative;min-height:420px}
+#map{position:absolute;inset:0;background:#222}
+.cross{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;z-index:500}
+.cross::before,.cross::after{content:'';position:absolute;background:var(--acc)}
+.cross::before{left:16px;top:0;width:2px;height:34px}.cross::after{top:16px;left:0;height:2px;width:34px}
+.tools{position:absolute;z-index:600;left:10px;bottom:12px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.tools button{pointer-events:auto;box-shadow:0 2px 8px #0006}
+#msg{position:absolute;z-index:600;top:10px;left:56px;right:10px;pointer-events:none}
+#msg div{display:inline-block;background:#000c;color:#fff;padding:8px 12px;border-radius:6px;max-width:560px}
+aside{overflow:auto;border-left:1px solid var(--line);background:var(--card)}
+.tabs{display:flex;position:sticky;top:0;background:var(--card);z-index:5;border-bottom:1px solid var(--line)}
+.tabs button{flex:1;background:none;color:var(--mut);border-radius:0;border-bottom:3px solid transparent}
+.tabs button.act{color:var(--ink);border-bottom-color:var(--acc)}
+.sec{padding:14px 16px}
+h2{font:700 20px/1.1 'Barlow Condensed',sans-serif;margin:16px 0 8px}
+.kpi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.kpi div{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.kpi b{display:block;font:700 30px/1.05 'Barlow Condensed',sans-serif}
+.kpi span{color:var(--mut);font-size:13px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{color:var(--mut);font-weight:600;font-size:13px}
+td.n,th.n{text-align:right;white-space:nowrap}
+td input{width:62px;min-height:34px;padding:4px 6px}
+td button{min-height:34px;padding:4px 9px}
+tr.sel{background:light-dark(#fff1e8,#3a2618)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.mut{color:var(--mut);font-size:13px}
+.steps{margin:0;padding-left:20px}.steps li{margin:4px 0}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+label.f{display:grid;grid-template-columns:1fr 110px;gap:8px;align-items:center;margin:6px 0}
+label.f input,label.f select{width:100%}
+.warn{background:light-dark(#fff4d6,#3b3110);border-radius:6px;padding:8px 10px;font-size:14px;margin:8px 0}
+.tip{background:#000c!important;color:#fff!important;border:0!important;box-shadow:none!important;font:600 12px Barlow,sans-serif;padding:2px 6px!important}
+.tip::before{display:none}
+.vx{background:#fff;border:2px solid var(--acc);border-radius:3px}.vx.on{background:var(--acc)}
+@media(pointer:coarse){.vx{border-width:3px}}
+@media(max-width:900px){main{grid-template-columns:1fr;grid-template-rows:62svh auto}aside{border-left:0;overflow:visible}body{height:auto}.tabs{top:0}}
+@media(max-width:600px){header{padding:8px max(10px,env(safe-area-inset-left)) 8px;padding-top:max(8px,env(safe-area-inset-top));gap:6px}header h1{font-size:20px}#job{flex:1 1 100%!important}.tools{bottom:max(10px,env(safe-area-inset-bottom))}.tools button{flex:1 1 auto;min-height:46px}#msg{left:50px;top:8px}#msg div{font-size:14px}.sec{padding:12px}}
+@media print{header,#mapwrap,.tabs,.noprint{display:none!important}main{display:block}aside{border:0}.pane{display:none!important}#t-mat{display:block!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Roof <b>Takeoff</b></h1>
+  <form class="srch" id="srch"><input id="addr" placeholder="Address, or lat, lng" autocomplete="street-address"><button class="go">Find</button><button type="button" id="here" title="Go to where I am standing">Here</button></form>
+  <input id="job" placeholder="Job name" style="flex:0 1 180px">
+</header>
+<main>
+  <div id="mapwrap">
+    <div id="map"></div><div class="cross"></div><div id="msg"></div>
+    <div class="tools">
+      <button class="go" id="bPitch">1 · Get pitches</button>
+      <button id="bTrace">2 · Trace a plane</button>
+      <button id="bDone" hidden>Finish plane</button>
+      <button id="bUndo" hidden>Undo point</button>
+      <button id="bCancel" hidden>Cancel</button>
+      <button id="bDelV" hidden>Delete corner</button>
+    </div>
+  </div>
+  <aside>
+    <div class="tabs"><button data-t="roof" class="act">Roof</button><button data-t="mat">Materials</button><button data-t="set">Settings</button><button data-t="jobs">Jobs</button></div>
+    <div class="pane sec" id="t-roof"></div>
+    <div class="pane sec" id="t-mat" hidden></div>
+    <div class="pane sec" id="t-set" hidden></div>
+    <div class="pane sec" id="t-jobs" hidden></div>
+  </aside>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const FT=3.28084, SQFT=10.7639, $=s=>document.querySelector(s);
+const TYPES={
+  eave:{n:'Eave / drip edge',c:'#14a8ff'}, rake:{n:'Rake / gable trim',c:'#ffd400'},
+  ridge:{n:'Ridge cap',c:'#ff2a2a'}, hip:{n:'Hip cap',c:'#ff8a00'}, valley:{n:'Valley',c:'#2fdc6a'},
+  sidewall:{n:'Sidewall flashing',c:'#b76bff'}, endwall:{n:'Endwall / headwall flashing',c:'#ff4fb4'},
+  highside:{n:'High-side (shed) trim',c:'#00e0d0'}, transition:{n:'Transition / pitch-break',c:'#c9c9c9'},
+  none:{n:'No trim',c:'#ffffff'}};
+const ORDER=Object.keys(TYPES);
+const DEF={key:'',cov:36,profile:'36',system:'exposed',overhang:1.5,round:true,defPitch:4,trimLen:10.5,trimLap:4,waste:10,extraPanels:0,
+  screwsPerSq:80,clipSpacing:24,screwsPerClip:2,trimScrewsPerFt:1.5,closureLen:3,underRoll:1000,underLap:10,iwRoll:66.7,iwEaves:false,
+  butylRoll:45,sealantPer:25,prices:{}};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const fresh=()=>({job:'',verts:{},planes:[],etypes:{},solar:null,origin:null,boots:0,nid:1,view:null});
+let SET=Object.assign({},DEF,ls.get('roof.set')||{}); SET.prices=SET.prices||{};
+let S=Object.assign(fresh(),ls.get('roof.cur')||{});
+let tracing=null, sel=null, selV=null, tab='roof';
+const TOUCH=matchMedia('(pointer:coarse)').matches;
+const save=()=>{S.view=map?{c:map.getCenter(),z:map.getZoom()}:S.view;ls.set('roof.cur',S)};
+const saveSet=()=>ls.set('roof.set',SET);
+
+/* ---------- map ---------- */
+const map=L.map('map',{zoomControl:true,maxZoom:22}).setView(S.view?S.view.c:[39.5,-98.35],S.view?S.view.z:4);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  {maxNativeZoom:19,maxZoom:22,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
+const gSolar=L.layerGroup().addTo(map),gPl=L.layerGroup().addTo(map),gEd=L.layerGroup().addTo(map),gVx=L.layerGroup().addTo(map),gTmp=L.layerGroup().addTo(map);
+map.on('moveend',save);
+function msg(t,ms){$('#msg').innerHTML=t?`<div>${t}</div>`:'';if(ms)setTimeout(()=>{if($('#msg').textContent===t.replace(/<[^>]+>/g,''))msg('')},ms)}
+
+/* ---------- geometry ---------- */
+const P=v=>{const o=S.origin;return{x:(v.lng-o.lng)*111320*Math.cos(o.lat*Math.PI/180),y:(v.lat-o.lat)*110540}};
+const U=(x,y)=>{const o=S.origin;return[o.lat+y/110540,o.lng+x/(111320*Math.cos(o.lat*Math.PI/180))]};
+const dot=(a,b)=>a.x*b.x+a.y*b.y;
+function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)c=!c}return c}
+function findSeg(pts,c){
+  if(!S.solar||!S.origin)return null;let best=null,bd=1e9;
+  for(const s of S.solar.segs){const q=P(s),d=Math.hypot(q.x-c.x,q.y-c.y)-(inPoly(q,pts)?1000:0);if(d<bd){bd=d;best=s}}
+  return bd<12?best:null}
+function geom(pl){
+  const pts=pl.vids.map(id=>P(S.verts[id])),n=pts.length;let a=0;
+  for(let i=0;i<n;i++){const p=pts[i],q=pts[(i+1)%n];a+=p.x*q.y-q.x*p.y}
+  const ccw=a>0,planA=Math.abs(a)/2,c={x:pts.reduce((s,p)=>s+p.x,0)/n,y:pts.reduce((s,p)=>s+p.y,0)/n};
+  const edges=pts.map((p,i)=>{const q=pts[(i+1)%n],ex=q.x-p.x,ey=q.y-p.y,L=Math.hypot(ex,ey)||1e-9;
+    return{ex,ey,L,n:ccw?{x:ey/L,y:-ex/L}:{x:-ey/L,y:ex/L}}});
+  const seg=findSeg(pts,c);let x,src;
+  if(pl.pitch!=null){x=pl.pitch;src='manual'}
+  else if(seg){x=Math.tan(seg.pitch*Math.PI/180)*12;if(SET.round)x=Math.round(x*2)/2;src='satellite'}
+  else{x=SET.defPitch;src='default'}
+  let ei=pl.eave;
+  if(ei==null||ei>=n){
+    if(seg&&seg.pitch>1.5){const az={x:Math.sin(seg.az*Math.PI/180),y:Math.cos(seg.az*Math.PI/180)};let b=-1e9;
+      edges.forEach((e,i)=>{const s=dot(e.n,az)*e.L;if(s>b){b=s;ei=i}})}
+    else{let b=-1;edges.forEach((e,i)=>{if(e.L>b){b=e.L;ei=i}})}}
+  const k=x/12,sf=Math.sqrt(1+k*k);
+  return{pts,planA,sloped:planA*sf,k,x,sf,d:edges[ei].n,edges,c,src,ei,seg}}
+function allEdges(G){
+  const M={};
+  S.planes.forEach((pl,pi)=>pl.vids.forEach((a,i)=>{const b=pl.vids[(i+1)%pl.vids.length],key=a<b?a+'|'+b:b+'|'+a;
+    (M[key]=M[key]||{key,a,b,refs:[]}).refs.push({g:G[pi],i})}));
+  return Object.values(M).map(E=>{
+    const inf=E.refs.map(r=>{const e=r.g.edges[r.i];return{t:-dot(e.n,r.g.d),d:r.g.d,eave:r.i===r.g.ei}});
+    let auto;
+    if(inf.length===1){const f=inf[0];auto=f.eave||f.t<-.3?'eave':f.t>.3?'highside':'rake'}
+    else{const[A,B]=inf;if(A.t>.3&&B.t>.3)auto=dot(A.d,B.d)<-.5?'ridge':'hip';else if(A.t<-.3&&B.t<-.3)auto='valley';else auto='transition'}
+    let tl=0,pl=0;E.refs.forEach(r=>{const e=r.g.edges[r.i],rise=r.g.k*Math.abs(e.ex*r.g.d.x+e.ey*r.g.d.y);tl+=Math.hypot(e.L,rise);pl+=e.L});
+    E.auto=auto;E.type=S.etypes[E.key]||auto;E.ft=tl/E.refs.length*FT;E.planFt=pl/E.refs.length*FT;return E})}
+function cutList(g){
+  const d=g.d,u={x:-d.y,y:d.x},pu=g.pts.map(p=>dot(p,u)),pd=g.pts.map(p=>dot(p,d)),n=pu.length;
+  const umin=Math.min(...pu),umax=Math.max(...pu),w=SET.cov/12/FT,cnt=Math.max(1,Math.ceil((umax-umin)/w-1e-3)),out=[];
+  for(let s=0;s<cnt;s++){
+    const u0=umin+s*w,u1=Math.min(u0+w,umax);let lo=1e9,hi=-1e9;
+    for(let k=0;k<=8;k++){const uu=u0+(u1-u0)*(.002+.996*k/8);
+      for(let i=0;i<n;i++){const j=(i+1)%n;if((pu[i]-uu)*(pu[j]-uu)<=0&&pu[i]!==pu[j]){const t=(uu-pu[i])/(pu[j]-pu[i]),v=pd[i]+t*(pd[j]-pd[i]);lo=Math.min(lo,v);hi=Math.max(hi,v)}}}
+    if(hi>lo)out.push(Math.ceil((hi-lo)*g.sf*FT*12+SET.overhang))}
+  return out}
+const ftin=ft=>{const t=Math.round(ft*12);return`${Math.floor(t/12)}' ${t%12}"`};
+const inTxt=i=>`${Math.floor(i/12)}' ${i%12}"`;
+const facing=az=>['N','NE','E','SE','S','SW','W','NW'][Math.round(((az%360)+360)%360/45)%8];
+const pTxt=x=>`${Math.round(x*2)/2}/12`;
+const num=v=>Math.round(v).toLocaleString();
+
+/* ---------- compute everything ---------- */
+function compute(){
+  const G=S.origin?S.planes.map(geom):[],E=S.origin?allEdges(G):[];
+  const lf={};ORDER.forEach(t=>lf[t]=0);E.forEach(e=>lf[e.type]+=e.ft);
+  const panels=[];G.forEach((g,i)=>{g.cut=cutList(g);g.cut.forEach(l=>panels.push(l))});
+  const sloped=G.reduce((s,g)=>s+g.sloped,0)*SQFT,plan=G.reduce((s,g)=>s+g.planA,0)*SQFT;
+  const byP={};G.forEach(g=>byP[g.x]=(byP[g.x]||0)+g.sloped);
+  const main=Object.entries(byP).sort((a,b)=>b[1]-a[1])[0];
+  return{G,E,lf,panels,sloped,plan,main:main?+main[0]:null}}
+
+function materials(R){
+  const w=1+SET.waste/100,eff=SET.trimLen-SET.trimLap/12,rows=[],lf=R.lf;
+  const add=(k,item,qty,unit,note,priced=true)=>{if(qty>0)rows.push({k,item,qty,unit,note,priced})};
+  const grp={};R.panels.forEach(l=>grp[l]=(grp[l]||0)+1);
+  const panelLF=R.panels.reduce((s,l)=>s+l,0)/12;
+  add('panelLF',`Panels, ${SET.cov}" coverage — total`,Math.ceil(panelLF),'LF',`${R.panels.length+SET.extraPanels} panels`);
+  Object.keys(grp).map(Number).sort((a,b)=>b-a).forEach(l=>add('p'+l,`  Panel cut ${inTxt(l)}`,grp[l],'pcs','',false));
+  if(SET.extraPanels>0)add('pextra','  Extra panels (longest length)',SET.extraPanels,'pcs','',false);
+  let trimLF=0;
+  ORDER.filter(t=>t!=='none').forEach(t=>{if(lf[t]>0){trimLF+=lf[t];add('t'+t,TYPES[t].n,Math.ceil(lf[t]*w/eff),'pcs',`${Math.ceil(lf[t])} LF @ ${SET.trimLen}' w/ ${SET.trimLap}" lap`)}});
+  if(SET.system==='exposed'){const n=Math.ceil(R.sloped/100*SET.screwsPerSq*w);add('scr','Panel screws',n,'ea',`≈ ${Math.ceil(n/250)} bags of 250`)}
+  else{let c=0;R.panels.forEach(l=>c+=Math.ceil(l/SET.clipSpacing)+1);c=Math.ceil(c*w);add('clip','Panel clips',c,'ea',`@ ${SET.clipSpacing}" o.c.`);add('clipscr','Clip screws (pancake)',c*SET.screwsPerClip,'ea',`≈ ${Math.ceil(c*SET.screwsPerClip/250)} bags of 250`)}
+  const ts=Math.ceil(trimLF*SET.trimScrewsPerFt*w);add('tscr','Trim / stitch screws',ts,'ea',`≈ ${Math.ceil(ts/250)} bags of 250`);
+  add('cin','Closures — inside (eaves)',Math.ceil(lf.eave*w/SET.closureLen),'pcs',`${SET.closureLen}' strips`);
+  add('cout','Closures — outside (ridge & hips)',Math.ceil(2*(lf.ridge+lf.hip)*w/SET.closureLen),'pcs','both sides');
+  add('und','Synthetic underlayment',Math.ceil(R.sloped*(1+SET.underLap/100)/SET.underRoll),'rolls',`${SET.underRoll} sq ft rolls, ${SET.underLap}% lap`);
+  const iw=lf.valley+(SET.iwEaves?lf.eave:0);add('iw','Ice & water shield',Math.ceil(iw*w/SET.iwRoll),'rolls',SET.iwEaves?'valleys + eaves':'valleys');
+  const bt=lf.eave+2*(lf.ridge+lf.hip+lf.valley)+lf.endwall+lf.sidewall+lf.highside;
+  add('butyl','Butyl / tacky tape',Math.ceil(bt*w/SET.butylRoll),'rolls',`${SET.butylRoll}' rolls`);
+  add('seal','Sealant',Math.ceil(trimLF/SET.sealantPer),'tubes',`1 per ${SET.sealantPer} LF trim`);
+  add('boots','Pipe boots',S.boots,'ea','');
+  return rows}
+
+/* ---------- drawing ---------- */
+function drawShapes(R){
+  gPl.clearLayers();gEd.clearLayers();
+  R.G.forEach((g,i)=>{const pl=S.planes[i];
+    const poly=L.polygon(pl.vids.map(id=>S.verts[id]),{color:'#fff',weight:1,fillColor:'#ff6a13',fillOpacity:sel===pl.id?.45:.18,bubblingMouseEvents:false}).addTo(gPl);
+    poly.on('click',e=>{if(tracing)return addPt(e.latlng);sel=pl.id;tab='roof';render()});
+    const a=U(g.c.x,g.c.y),len=Math.min(4,Math.sqrt(g.planA)/3),b=U(g.c.x+g.d.x*len,g.c.y+g.d.y*len);
+    L.polyline([a,b],{color:'#fff',weight:2,interactive:false}).addTo(gPl);
+    L.circleMarker(b,{radius:3,color:'#fff',fillOpacity:1,interactive:false}).addTo(gPl);
+    L.tooltip({permanent:true,direction:'center',className:'tip'}).setLatLng(a).setContent(`P${i+1} · ${pTxt(g.x)}`).addTo(gPl)});
+  R.E.forEach(E=>{const t=TYPES[E.type];
+    const ln=L.polyline([S.verts[E.a],S.verts[E.b]],{color:t.c,weight:5,dashArray:E.type==='none'?'4 6':null,bubblingMouseEvents:false}).addTo(gEd);
+    ln.bindTooltip(`${t.n} · ${ftin(E.ft)}${S.etypes[E.key]?'':' (auto)'} — click to change`,{className:'tip',sticky:true});
+    ln.on('click',e=>{if(tracing)return addPt(e.latlng);const nt=ORDER[(ORDER.indexOf(E.type)+1)%ORDER.length];S.etypes[E.key]=nt;if(nt===E.auto)delete S.etypes[E.key];save();render();msg(`Edge set to ${TYPES[nt].n} · ${ftin(E.ft)}. Tap again to change.`,3000)})})}
+function drawVerts(){
+  gVx.clearLayers();
+  Object.entries(S.verts).forEach(([id,v])=>{
+    const sz=TOUCH?20:10,m=L.marker(v,{draggable:!tracing,icon:L.divIcon({className:'vx'+(selV===id?' on':''),iconSize:[sz,sz]})}).addTo(gVx);
+    m.on('click',()=>{if(tracing)return addPt(null,id);selV=selV===id?null:id;$('#bDelV').hidden=!selV;drawVerts();if(selV)msg('Corner selected. Drag it to adjust, or press Delete corner.',3000)});
+    m.on('drag',e=>{S.verts[id]=e.target.getLatLng();drawShapes(compute())});
+    m.on('dragend',()=>{save();render()});
+    m.on('contextmenu',()=>{if(!tracing)delV(id)})})}
+function delV(id){S.planes.forEach(p=>p.vids=p.vids.filter(x=>x!==id));S.planes=S.planes.filter(p=>p.vids.length>=3);delete S.verts[id];selV=null;$('#bDelV').hidden=true;clean();save();render()}
+function drawSolar(){
+  gSolar.clearLayers();if(!S.solar)return;
+  S.solar.segs.forEach(s=>{const x=Math.tan(s.pitch*Math.PI/180)*12;
+    L.circleMarker([s.lat,s.lng],{radius:5,color:'#000',weight:1,fillColor:'#ffd400',fillOpacity:1,interactive:false}).addTo(gSolar)
+     .bindTooltip(`${pTxt(x)} ${s.pitch>1.5?facing(s.az):''}`,{permanent:true,direction:'top',offset:[0,-4],className:'tip'})})}
+function drawTemp(){
+  gTmp.clearLayers();if(!tracing)return;
+  const ll=tracing.map(id=>S.verts[id]);L.polyline(ll,{color:'#ff6a13',weight:3,dashArray:'6 4'}).addTo(gTmp);
+  ll.forEach((p,i)=>L.circleMarker(p,{radius:i?4:7,color:'#ff6a13',fillColor:i?'#ff6a13':'#fff',fillOpacity:1,interactive:false}).addTo(gTmp))}
+
+/* ---------- tracing ---------- */
+function addPt(ll,id){
+  if(!id){const cp=map.latLngToContainerPoint(ll);let bd=TOUCH?28:14;
+    for(const[k,v]of Object.entries(S.verts)){const d=cp.distanceTo(map.latLngToContainerPoint(v));if(d<bd){bd=d;id=k}}}
+  if(!id){if(!S.origin)S.origin={lat:ll.lat,lng:ll.lng};id='v'+S.nid++;S.verts[id]={lat:ll.lat,lng:ll.lng}}
+  if(id===tracing[0]&&tracing.length>=3)return finish();
+  if(tracing.includes(id))return;
+  tracing.push(id);drawVerts();drawTemp();msg(`Plane: ${tracing.length} corner${tracing.length>1?'s':''}. Click the first corner or press Finish to close it.`)}
+function setTrace(on){
+  tracing=on?[]:null;selV=null;$('#bDelV').hidden=true;$('#bTrace').hidden=on;['#bDone','#bUndo','#bCancel'].forEach(s=>$(s).hidden=!on);
+  on?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
+  msg(on?`${TOUCH?'Tap':'Click'} each corner of ONE roof plane. Reuse corners shared with planes you already traced.`:'');drawVerts();drawTemp()}
+function finish(){if(tracing.length<3)return msg('A plane needs at least 3 corners.',2500);S.planes.push({id:S.nid++,vids:tracing,pitch:null,eave:null});setTrace(false);clean();save();render()}
+function clean(){const used=new Set(S.planes.flatMap(p=>p.vids));if(tracing)tracing.forEach(v=>used.add(v));Object.keys(S.verts).forEach(k=>{if(!used.has(k))delete S.verts[k]});if(!Object.keys(S.verts).length&&!S.solar)S.origin=null}
+map.on('click',e=>{if(tracing)return addPt(e.latlng);if(selV){selV=null;$('#bDelV').hidden=true;drawVerts()}if(sel){sel=null;render()}});
+$('#bDelV').onclick=()=>{if(selV)delV(selV)};
+$('#here').onclick=()=>{if(!navigator.geolocation)return msg('Location is not available in this browser.',3000);msg('Finding you…');
+  navigator.geolocation.getCurrentPosition(p=>{map.setView([p.coords.latitude,p.coords.longitude],20);msg('Move the crosshair onto the roof, then press “Get pitches”.',5000)},()=>msg('Could not get your location. Allow location access for this site.',5000),{enableHighAccuracy:true,timeout:15000})};
+map.on('dblclick',()=>{if(tracing&&tracing.length>=3)finish()});
+$('#bTrace').onclick=()=>{if(map.getZoom()<18)return msg('Zoom in on the roof first.',2500);setTrace(true)};
+$('#bDone').onclick=finish;
+$('#bUndo').onclick=()=>{tracing.pop();clean();drawVerts();drawTemp()};
+$('#bCancel').onclick=()=>{setTrace(false);clean();render()};
+
+/* ---------- search + satellite pitch ---------- */
+$('#srch').onsubmit=async e=>{e.preventDefault();const q=$('#addr').value.trim();if(!q)return;
+  const m=q.match(/^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$/);if(m)return map.setView([+m[1],+m[2]],20);
+  msg('Searching…');
+  try{const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));const j=await r.json();
+    if(j[0]){map.setView([+j[0].lat,+j[0].lon],20);if(!$('#job').value){$('#job').value=q;S.job=q}save();return msg('Center the orange crosshair on the roof, then press “Get pitches”.',6000)}}catch(err){}
+  if(SET.key){try{const r=await fetch(`https://maps.googleapis.com/maps/api/geocode/json?address=${encodeURIComponent(q)}&key=${encodeURIComponent(SET.key)}`);const j=await r.json();
+    if(j.results&&j.results[0]){const l=j.results[0].geometry.location;map.setView([l.lat,l.lng],20);return msg('Center the orange crosshair on the roof, then press “Get pitches”.',6000)}}catch(err){}}
+  msg('Address not found. Try adding city and state, or paste “lat, lng” from Google Maps.',5000)};
+$('#bPitch').onclick=async()=>{
+  if(!SET.key){tab='set';render();return msg('Add your Google API key in Settings first (one-time setup).',5000)}
+  const c=map.getCenter();msg('Reading roof planes from 3D satellite data…');let j,err;
+  for(const q of['LOW','MEDIUM','HIGH']){
+    try{const r=await fetch(`https://solar.googleapis.com/v1/buildingInsights:findClosest?location.latitude=${c.lat}&location.longitude=${c.lng}&requiredQuality=${q}&key=${encodeURIComponent(SET.key)}`);
+      j=await r.json();if(r.ok){err=null;break}err=j.error||{message:'HTTP '+r.status};if(r.status===404||r.status===403)break}catch(x){err={message:x.message}}}
+  if(err)return msg(err.status==='NOT_FOUND'||/not found/i.test(err.message)?'No 3D roof data for this building. Trace the planes and type each pitch in yourself.':'Google said: '+esc(err.message),8000);
+  const sp=j.solarPotential||{};
+  S.solar={segs:(sp.roofSegmentStats||[]).filter(s=>s.stats&&s.stats.areaMeters2>2).map(s=>({pitch:s.pitchDegrees||0,az:s.azimuthDegrees||0,area:s.stats.areaMeters2,ground:s.stats.groundAreaMeters2,lat:s.center.latitude,lng:s.center.longitude})),
+    q:j.imageryQuality,date:j.imageryDate?`${j.imageryDate.month}/${j.imageryDate.day}/${j.imageryDate.year}`:'',whole:sp.wholeRoofStats?sp.wholeRoofStats.areaMeters2:null};
+  if(!S.origin)S.origin={lat:j.center.latitude,lng:j.center.longitude};
+  if(j.boundingBox)map.fitBounds([[j.boundingBox.sw.latitude,j.boundingBox.sw.longitude],[j.boundingBox.ne.latitude,j.boundingBox.ne.longitude]],{maxZoom:21});
+  save();render();msg(`Found ${S.solar.segs.length} roof planes. Yellow dots show each pitch. Next: trace each plane.`,7000)};
+
+/* ---------- side panel ---------- */
+function renderRoof(R){
+  const sol=S.solar,el=$('#t-roof');let h='';
+  const sq=R.G.length?R.sloped:sol?sol.segs.reduce((s,x)=>s+x.area,0)*SQFT:0;
+  h+=`<div class="kpi"><div><b>${sq?(sq/100).toFixed(1):'—'}</b><span>squares (sloped)</span></div><div><b>${sq?num(sq):'—'}</b><span>sq ft roof area</span></div>
+   <div><b>${R.main!=null?pTxt(R.main):sol&&sol.segs.length?pTxt(Math.tan(sol.segs.slice().sort((a,b)=>b.area-a.area)[0].pitch*Math.PI/180)*12):'—'}</b><span>main pitch</span></div>
+   <div><b>${R.panels.length||'—'}</b><span>panels (${SET.cov}" cov.)</span></div></div>`;
+  if(!R.G.length&&!sol){h+=`<h2>How it works</h2><ol class="steps"><li>Type the address and press <b>Find</b>.</li><li>Put the orange crosshair on the roof and press <b>Get pitches</b>. It reads each plane's pitch from Google's 3D roof data.</li>
+   <li>Press <b>Trace a plane</b> and tap the corners of each roof plane. Click a corner you already placed to share it with the neighbouring plane.</li>
+   <li>Edges get labelled for you (eave, rake, ridge, hip, valley). Click an edge to change it. The <b>Materials</b> tab then has your list.</li></ol>
+   <p class="mut">Trace the outer edge of the roof as the photo shows it, so overhangs are included.</p>`}
+  if(R.G.length){h+=`<h2>Roof planes</h2><table><tr><th>Plane</th><th>Pitch</th><th>Faces</th><th class="n">Sq ft</th><th class="n">Panels</th><th></th></tr>`+
+    R.G.map((g,i)=>{const pl=S.planes[i],az=Math.atan2(g.d.x,g.d.y)*180/Math.PI;return`<tr class="${sel===pl.id?'sel':''}"><td><a href="#" data-sel="${pl.id}">P${i+1}</a></td>
+      <td><input inputmode="decimal" data-pitch="${pl.id}" value="${pl.pitch??''}" placeholder="${g.x}" title="${g.src==='satellite'?'From satellite':g.src==='default'?'No satellite data: default pitch':'Your entry'}">${g.src==='default'?' <span title="No satellite pitch found">⚠</span>':''}</td>
+      <td>${facing(az)} <button data-flip="${pl.id}" title="Wrong downhill direction? Rotate it to the next edge">↻</button></td><td class="n">${num(g.sloped*SQFT)}</td><td class="n">${g.cut.length}</td>
+      <td><button data-del="${pl.id}" title="Delete plane">✕</button></td></tr>`}).join('')+`</table>
+      <p class="mut">Blank pitch = from satellite (shown grey). Type a number like <b>6</b> for 6/12 to override. White arrows point downhill: panels run along them.</p>`;
+    if(R.G.some(g=>g.src==='default'))h+=`<div class="warn">Planes marked ⚠ have no satellite pitch and use the default ${SET.defPitch}/12. Type in the real pitch.</div>`;
+    h+=`<h2>Edges</h2><table>`+ORDER.filter(t=>R.lf[t]>0).map(t=>`<tr><td><span class="sw" style="background:${TYPES[t].c}"></span>${TYPES[t].n}</td><td class="n">${ftin(R.lf[t])}</td></tr>`).join('')+`</table>
+      <p class="mut">Lengths are true lengths (pitch applied to rakes, hips and valleys). Tap an edge on the map to change its type. Tap a corner to select it, then drag it or delete it.</p>`}
+  if(sol){h+=`<details ${R.G.length?'':'open'}><summary><h2 style="display:inline">Satellite roof data</h2></summary>
+    <p class="mut">Google 3D data, ${esc(sol.q||'')} quality${sol.date?', imagery from '+esc(sol.date):''}. Use it as a quick check. Trace the planes for the cut list and trim.</p>
+    <table><tr><th>Pitch</th><th>Faces</th><th class="n">Sloped sq ft</th></tr>`+sol.segs.slice().sort((a,b)=>b.area-a.area).map(s=>`<tr><td>${pTxt(Math.tan(s.pitch*Math.PI/180)*12)} <span class="mut">(${s.pitch.toFixed(1)}°)</span></td><td>${s.pitch>1.5?facing(s.az):'flat'}</td><td class="n">${num(s.area*SQFT)}</td></tr>`).join('')+
+    `<tr><th>Total</th><th></th><th class="n">${num(sol.segs.reduce((s,x)=>s+x.area,0)*SQFT)}</th></tr></table></details>`}
+  if(R.G.length||sol)h+=`<div class="row noprint"><button id="clr">Clear roof</button></div>`;
+  el.innerHTML=h;
+  el.querySelectorAll('[data-sel]').forEach(a=>a.onclick=e=>{e.preventDefault();sel=+a.dataset.sel;render()});
+  el.querySelectorAll('[data-pitch]').forEach(inp=>inp.onchange=()=>{const p=S.planes.find(p=>p.id==inp.dataset.pitch),v=parseFloat(inp.value);p.pitch=isNaN(v)?null:v;save();render()});
+  el.querySelectorAll('[data-flip]').forEach(b=>b.onclick=()=>{const i=S.planes.findIndex(p=>p.id==b.dataset.flip),g=R.G[i];S.planes[i].eave=(g.ei+1)%g.edges.length;save();render()});
+  el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{S.planes=S.planes.filter(p=>p.id!=b.dataset.del);clean();save();render()});
+  const c=$('#clr');if(c)c.onclick=()=>{if(c.dataset.sure){const keep={job:S.job};S=Object.assign(fresh(),keep);save();render()}else{c.dataset.sure=1;c.textContent='Tap again to clear everything'}}}
+
+function renderMat(R){
+  const el=$('#t-mat');
+  if(!R.G.length){el.innerHTML=`<h2>Material list</h2><p class="mut">Trace at least one roof plane to build the list.</p>`;return}
+  const rows=materials(R);let tot=0;
+  const body=rows.map(r=>{const p=SET.prices[r.k];const t=r.priced&&p?p*r.qty:0;tot+=t;
+    return`<tr><td>${esc(r.item)}${r.note?`<div class="mut">${esc(r.note)}</div>`:''}</td><td class="n">${r.k==='boots'?`<input inputmode="numeric" id="boots" value="${S.boots}">`:num(r.qty)}</td><td>${r.unit}</td>
+     <td class="n">${r.priced?`<input inputmode="decimal" data-price="${r.k}" value="${p??''}" placeholder="$">`:''}</td><td class="n">${t?'$'+t.toFixed(2):''}</td></tr>`}).join('');
+  el.innerHTML=`<h2>${esc(S.job||'Material list')}</h2>
+   <p class="mut">${num(R.sloped)} sq ft · ${(R.sloped/100).toFixed(1)} squares · main pitch ${R.main!=null?pTxt(R.main):'—'} · ${SET.system==='exposed'?'exposed fastener':'standing seam'}, ${SET.cov}" coverage. Trim, screws and accessories include ${SET.waste}% waste.</p>
+   <div style="overflow-x:auto"><table><tr><th>Item</th><th class="n">Qty</th><th>Unit</th><th class="n">Price/unit</th><th class="n">Total</th></tr>${body}
+   ${S.boots?'':`<tr><td>Pipe boots</td><td class="n"><input inputmode="numeric" id="boots" value="0"></td><td>ea</td><td></td><td></td></tr>`}
+   <tr><th colspan="4">Estimated material total</th><th class="n">${tot?'$'+tot.toFixed(2):'—'}</th></tr></table></div>
+   <div class="row noprint">${navigator.share?'<button class="go" id="sh">Share / text list</button>':''}<button class="go" id="cp">Copy list</button><button id="csv">Download CSV</button><button id="pr">Print</button></div>
+   <div class="warn">Estimate from satellite data. Check key measurements on site before ordering, especially pitch and panel lengths.</div>`;
+  el.querySelectorAll('[data-price]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value);if(isNaN(v))delete SET.prices[i.dataset.price];else SET.prices[i.dataset.price]=v;saveSet();render()});
+  $('#boots').onchange=e=>{S.boots=Math.max(0,parseInt(e.target.value)||0);save();render()};
+  const txt=()=>rows.map(r=>`${r.item.trim()}\t${r.qty}\t${r.unit}\t${r.note||''}`).join('\n');
+  const sh=$('#sh');if(sh)sh.onclick=async()=>{try{await navigator.share({title:S.job||'Roof materials',text:`${S.job||'Roof materials'}\n${rows.map(r=>`${r.item.trim()}: ${num(r.qty)} ${r.unit}`).join('\n')}`})}catch(x){}};
+  $('#cp').onclick=async e=>{try{await navigator.clipboard.writeText(`${S.job}\n${txt()}`);e.target.textContent='Copied ✓'}catch(x){e.target.textContent='Copy blocked'}};
+  $('#csv').onclick=()=>{const csv='Item,Qty,Unit,Note,Price\n'+rows.map(r=>[r.item.trim(),r.qty,r.unit,r.note,SET.prices[r.k]??''].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+    const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=(S.job||'roof').replace(/[^\w ]+/g,'')+' materials.csv';a.click()};
+  $('#pr').onclick=()=>window.print()}
+
+function renderSet(){
+  const f=(k,l,step)=>`<label class="f">${l}<input type="number" step="${step||'any'}" data-s="${k}" value="${SET[k]}"></label>`;
+  $('#t-set').innerHTML=`<h2>Google API key</h2>
+   <label class="f" style="grid-template-columns:1fr">Key<input id="key" value="${esc(SET.key)}" placeholder="AIza…" autocomplete="off"></label>
+   <details><summary>How to get a key (about 10 minutes, once)</summary><ol class="steps">
+    <li>Go to <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> and sign in with a Google account.</li>
+    <li>Create a project, then set up billing. You need a card on file, but normal use for one contractor stays inside the free monthly allowance.</li>
+    <li>Search for <b>Solar API</b> and press Enable. Optional: also enable <b>Geocoding API</b> for better address search.</li>
+    <li>Open <b>APIs &amp; Services → Credentials → Create credentials → API key</b>. Paste it above.</li>
+    <li>Recommended: under Quotas, set a daily limit (e.g. 50 requests) so you can never get a surprise bill.</li></ol></details>
+   <h2>Panels</h2>
+   <label class="f">Panel system<select id="sys"><option value="exposed">Exposed fastener</option><option value="standing">Standing seam</option></select></label>
+   <label class="f">Profile<select id="prof"><option value="36">R-panel / PBR (36")</option><option value="24">5V crimp (24")</option><option value="16">Standing seam 16"</option><option value="18">Standing seam 18"</option><option value="c">Custom</option></select></label>
+   ${f('cov','Coverage width (in)')}${f('overhang','Added to each panel length (in)')}${f('extraPanels','Extra panels',1)}
+   <label class="f">Round satellite pitch to nearest ½/12<input type="checkbox" id="round" ${SET.round?'checked':''} style="min-height:24px"></label>
+   ${f('defPitch','Pitch when no data (x/12)')}
+   <h2>Trim</h2>${f('trimLen','Trim piece length (ft)')}${f('trimLap','Lap between pieces (in)')}${f('waste','Waste on trim & accessories (%)')}
+   <h2>Fasteners &amp; accessories</h2>${f('screwsPerSq','Panel screws per square')}${f('clipSpacing','Clip spacing (in)')}${f('screwsPerClip','Screws per clip')}${f('trimScrewsPerFt','Trim screws per LF')}
+   ${f('closureLen','Closure strip length (ft)')}${f('underRoll','Underlayment roll (sq ft)')}${f('underLap','Underlayment lap (%)')}${f('iwRoll','Ice & water roll length (ft)')}
+   <label class="f">Ice &amp; water along eaves too<input type="checkbox" id="iwe" ${SET.iwEaves?'checked':''} style="min-height:24px"></label>
+   ${f('butylRoll','Butyl tape roll (ft)')}${f('sealantPer','LF of trim per sealant tube')}
+   <p class="mut">These defaults are typical. Set them to match your supplier and crew, and they stay saved.</p>`;
+  $('#sys').value=SET.system;$('#prof').value=['36','24','16','18'].includes(String(SET.cov))?String(SET.cov):'c';
+  $('#key').onchange=e=>{SET.key=e.target.value.trim();saveSet()};
+  $('#sys').onchange=e=>{SET.system=e.target.value;saveSet();render()};
+  $('#prof').onchange=e=>{if(e.target.value!=='c'){SET.cov=+e.target.value;SET.system=SET.cov<=18?'standing':'exposed'}saveSet();render()};
+  $('#round').onchange=e=>{SET.round=e.target.checked;saveSet();render()};
+  $('#iwe').onchange=e=>{SET.iwEaves=e.target.checked;saveSet();render()};
+  document.querySelectorAll('[data-s]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value);if(!isNaN(v)&&v>=0){SET[i.dataset.s]=v;saveSet();render()}})}
+
+function renderJobs(){
+  const jobs=ls.get('roof.jobs')||{};
+  $('#t-jobs').innerHTML=`<h2>Saved jobs</h2>
+   <div class="row"><button class="go" id="sv">Save current job</button><button id="nw">New job</button></div>
+   <table>${Object.keys(jobs).sort().map(k=>`<tr><td>${esc(k)}</td><td class="n"><button data-open="${esc(k)}">Open</button> <button data-rm="${esc(k)}">✕</button></td></tr>`).join('')||'<tr><td class="mut">No saved jobs yet.</td></tr>'}</table>
+   <h2>Backup</h2><p class="mut">Jobs are saved in this browser only. Export a file to keep a copy or move it to another computer.</p>
+   <div class="row"><button id="ex">Export all jobs</button><label style="display:inline-flex"><input type="file" id="im" accept=".json" hidden><span style="padding:9px 14px;background:#3a4148;color:#fff;border-radius:6px;cursor:pointer;font-weight:600">Import</span></label></div>`;
+  $('#sv').onclick=()=>{const n=(S.job||'').trim()||'Job '+new Date().toLocaleDateString();S.job=n;$('#job').value=n;jobs[n]=JSON.parse(JSON.stringify(S));ls.set('roof.jobs',jobs);save();renderJobs();msg('Saved “'+esc(n)+'”.',2500)};
+  $('#nw').onclick=()=>{S=fresh();$('#job').value='';sel=null;save();render()};
+  document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{S=Object.assign(fresh(),JSON.parse(JSON.stringify(jobs[b.dataset.open])));$('#job').value=S.job;sel=null;if(S.view)map.setView(S.view.c,S.view.z);render()});
+  document.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{delete jobs[b.dataset.rm];ls.set('roof.jobs',jobs);renderJobs()});
+  $('#ex').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({jobs,settings:SET},null,1)],{type:'application/json'}));a.download='roof jobs.json';a.click()};
+  $('#im').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());Object.assign(jobs,d.jobs||{});ls.set('roof.jobs',jobs);if(d.settings){SET=Object.assign({},DEF,d.settings,{key:SET.key||d.settings.key});saveSet()}render()}catch(x){msg('That file could not be read.',3000)}}}
+
+function render(){
+  const R=compute();drawShapes(R);drawVerts();drawSolar();drawTemp();
+  document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('act',b.dataset.t===tab));
+  document.querySelectorAll('.pane').forEach(p=>p.hidden=p.id!=='t-'+tab);
+  renderRoof(R);renderMat(R);if(tab==='set')renderSet();if(tab==='jobs')renderJobs()}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
+$('#job').value=S.job||'';$('#job').onchange=e=>{S.job=e.target.value;save();render()};
+render();
+}
+</script>
+</body>
+</html>
