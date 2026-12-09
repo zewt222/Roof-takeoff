@@ -34,7 +34,8 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 440px;min-height:0}
 .cross::before{left:16px;top:0;width:2px;height:34px}.cross::after{top:16px;left:0;height:2px;width:34px}
 .tools{position:absolute;z-index:600;left:10px;bottom:12px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
 .tools button{pointer-events:auto;box-shadow:0 2px 8px #0006}
-#msg{position:absolute;z-index:600;top:10px;left:56px;right:10px;pointer-events:none}
+#msg{position:absolute;z-index:600;top:10px;left:56px;right:150px;pointer-events:none}
+#img{position:absolute;z-index:650;top:10px;right:10px;min-height:38px;font-size:15px;box-shadow:0 2px 8px #0006}
 #msg div{display:inline-block;background:#000c;color:#fff;padding:8px 12px;border-radius:6px;max-width:560px}
 aside{overflow:auto;border-left:1px solid var(--line);background:var(--card)}
 .tabs{display:flex;position:sticky;top:0;background:var(--card);z-index:5;border-bottom:1px solid var(--line)}
@@ -78,6 +79,7 @@ label.f input,label.f select{width:100%}
 <main>
   <div id="mapwrap">
     <div id="map"></div><div class="cross"></div><div id="msg"></div>
+    <select id="img" title="Satellite photo source"><option value="google">Google photo</option><option value="clarity">Esri Clarity</option><option value="esri">Esri</option></select>
     <div class="tools">
       <button class="go" id="bPitch">1 · Get pitches</button>
       <button id="bTrace">2 · Trace a plane</button>
@@ -108,28 +110,45 @@ const TYPES={
 const ORDER=Object.keys(TYPES);
 const DEF={key:'',cov:36,profile:'36',system:'exposed',overhang:1.5,round:true,defPitch:4,trimLen:10.5,trimLap:4,waste:10,extraPanels:0,
   screwsPerSq:80,clipSpacing:24,screwsPerClip:2,trimScrewsPerFt:1.5,closureLen:3,underRoll:1000,underLap:10,iwRoll:66.7,iwEaves:false,
-  butylRoll:45,sealantPer:25,prices:{}};
+  butylRoll:45,sealantPer:25,prices:{},imagery:'',square:true};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls={get(k){try{return JSON.parse(localStorage.getItem(k))}catch(e){return null}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
-const fresh=()=>({job:'',verts:{},planes:[],etypes:{},solar:null,origin:null,boots:0,nid:1,view:null});
+const fresh=()=>({job:'',verts:{},planes:[],etypes:{},solar:null,origin:null,boots:0,nid:1,view:null,scale:1});
 let SET=Object.assign({},DEF,ls.get('roof.set')||{}); SET.prices=SET.prices||{};
 let S=Object.assign(fresh(),ls.get('roof.cur')||{});
-let tracing=null, sel=null, selV=null, tab='roof';
+let tracing=null, sel=null, selV=null, tab='roof', calib=false;
 const TOUCH=matchMedia('(pointer:coarse)').matches;
 const save=()=>{S.view=map?{c:map.getCenter(),z:map.getZoom()}:S.view;ls.set('roof.cur',S)};
 const saveSet=()=>ls.set('roof.set',SET);
 
 /* ---------- map ---------- */
 const map=L.map('map',{zoomControl:true,maxZoom:22}).setView(S.view?S.view.c:[39.5,-98.35],S.view?S.view.z:4);
-L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-  {maxNativeZoom:19,maxZoom:22,attribution:'Imagery © Esri, Maxar, Earthstar Geographics'}).addTo(map);
+const ESRI_ATT='Imagery © Esri, Maxar, Earthstar Geographics';
+const LAY={esri:L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:20,maxZoom:22,attribution:ESRI_ATT}),
+  clarity:L.tileLayer('https://clarity.maptiles.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxNativeZoom:20,maxZoom:22,attribution:ESRI_ATT})};
+let curLay=null;
+async function setImagery(k){
+  if(k==='google'){
+    if(!SET.key){if(SET.imagery==='google')SET.imagery='';msg('Google photos use your API key. Add it in Settings first.',4000);return setImagery('clarity')}
+    try{
+      let g=SET.gsess;
+      if(!g||g.exp<Date.now()+3600e3){
+        const r=await fetch('https://tile.googleapis.com/v1/createSession?key='+encodeURIComponent(SET.key),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mapType:'satellite',language:'en-US',region:'US'})});
+        const j=await r.json();if(!r.ok)throw new Error(j.error?j.error.message:'HTTP '+r.status);
+        g=SET.gsess={s:j.session,exp:(+j.expiry||0)*1000||Date.now()+86400e3};saveSet()}
+      LAY.google=L.tileLayer(`https://tile.googleapis.com/v1/2dtiles/{z}/{x}/{y}?session=${g.s}&key=${encodeURIComponent(SET.key)}`,{maxNativeZoom:21,maxZoom:22,attribution:'Imagery © Google'});
+    }catch(e){msg('Google photos are not turned on for your key: enable “Map Tiles API” in Google Cloud. Using Esri for now.',7000);return setImagery('clarity')}}
+  if(curLay)map.removeLayer(curLay);curLay=LAY[k].addTo(map);curLay.bringToBack();$('#img').value=k;
+  if(k!=='google'||SET.key){SET.imagery=k;saveSet()}}
+setImagery(SET.imagery||(SET.key?'google':'clarity'));
+$('#img').onchange=e=>setImagery(e.target.value);
 const gSolar=L.layerGroup().addTo(map),gPl=L.layerGroup().addTo(map),gEd=L.layerGroup().addTo(map),gVx=L.layerGroup().addTo(map),gTmp=L.layerGroup().addTo(map);
 map.on('moveend',save);
 function msg(t,ms){$('#msg').innerHTML=t?`<div>${t}</div>`:'';if(ms)setTimeout(()=>{if($('#msg').textContent===t.replace(/<[^>]+>/g,''))msg('')},ms)}
 
 /* ---------- geometry ---------- */
-const P=v=>{const o=S.origin;return{x:(v.lng-o.lng)*111320*Math.cos(o.lat*Math.PI/180),y:(v.lat-o.lat)*110540}};
-const U=(x,y)=>{const o=S.origin;return[o.lat+y/110540,o.lng+x/(111320*Math.cos(o.lat*Math.PI/180))]};
+const P=v=>{const o=S.origin,s=S.scale||1;return{x:(v.lng-o.lng)*111320*Math.cos(o.lat*Math.PI/180)*s,y:(v.lat-o.lat)*110540*s}};
+const U=(x,y)=>{const o=S.origin,s=S.scale||1;return[o.lat+y/s/110540,o.lng+x/s/(111320*Math.cos(o.lat*Math.PI/180))]};
 const dot=(a,b)=>a.x*b.x+a.y*b.y;
 function inPoly(p,pts){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)c=!c}return c}
 function findSeg(pts,c){
@@ -225,7 +244,7 @@ function drawShapes(R){
   R.E.forEach(E=>{const t=TYPES[E.type];
     const ln=L.polyline([S.verts[E.a],S.verts[E.b]],{color:t.c,weight:5,dashArray:E.type==='none'?'4 6':null,bubblingMouseEvents:false}).addTo(gEd);
     ln.bindTooltip(`${t.n} · ${ftin(E.ft)}${S.etypes[E.key]?'':' (auto)'} — click to change`,{className:'tip',sticky:true});
-    ln.on('click',e=>{if(tracing)return addPt(e.latlng);const nt=ORDER[(ORDER.indexOf(E.type)+1)%ORDER.length];S.etypes[E.key]=nt;if(nt===E.auto)delete S.etypes[E.key];save();render();msg(`Edge set to ${TYPES[nt].n} · ${ftin(E.ft)}. Tap again to change.`,3000)})})}
+    ln.on('click',e=>{if(tracing)return addPt(e.latlng);if(calib)return doCalib(E);const nt=ORDER[(ORDER.indexOf(E.type)+1)%ORDER.length];S.etypes[E.key]=nt;if(nt===E.auto)delete S.etypes[E.key];save();render();msg(`Edge set to ${TYPES[nt].n} · ${ftin(E.ft)}. Tap again to change.`,3000)})})}
 function drawVerts(){
   gVx.clearLayers();
   Object.entries(S.verts).forEach(([id,v])=>{
@@ -249,10 +268,24 @@ function drawTemp(){
 function addPt(ll,id){
   if(!id){const cp=map.latLngToContainerPoint(ll);let bd=TOUCH?28:14;
     for(const[k,v]of Object.entries(S.verts)){const d=cp.distanceTo(map.latLngToContainerPoint(v));if(d<bd){bd=d;id=k}}}
-  if(!id){if(!S.origin)S.origin={lat:ll.lat,lng:ll.lng};id='v'+S.nid++;S.verts[id]={lat:ll.lat,lng:ll.lng}}
+  if(!id){if(!S.origin)S.origin={lat:ll.lat,lng:ll.lng};ll=squareSnap(ll);id='v'+S.nid++;S.verts[id]={lat:ll.lat,lng:ll.lng}}
   if(id===tracing[0]&&tracing.length>=3)return finish();
   if(tracing.includes(id))return;
   tracing.push(id);drawVerts();drawTemp();msg(`Plane: ${tracing.length} corner${tracing.length>1?'s':''}. Click the first corner or press Finish to close it.`)}
+function squareSnap(ll){
+  if(!SET.square||!tracing.length)return ll;let ref=null;
+  if(tracing.length>=2){const a=P(S.verts[tracing[0]]),b=P(S.verts[tracing[1]]);ref=Math.atan2(b.y-a.y,b.x-a.x)}
+  else{let best=0;S.planes.forEach(pl=>pl.vids.forEach((v,i)=>{const a=P(S.verts[v]),b=P(S.verts[pl.vids[(i+1)%pl.vids.length]]),l=Math.hypot(b.x-a.x,b.y-a.y);if(l>best){best=l;ref=Math.atan2(b.y-a.y,b.x-a.x)}}))}
+  if(ref==null)return ll;
+  const o=P(S.verts[tracing[tracing.length-1]]),p=P(ll),len=Math.hypot(p.x-o.x,p.y-o.y),rel=Math.atan2(p.y-o.y,p.x-o.x)-ref,st=Math.PI/4,k=Math.round(rel/st);
+  if(Math.abs(rel-k*st)>7*Math.PI/180)return ll;
+  const na=ref+k*st,q=U(o.x+len*Math.cos(na),o.y+len*Math.sin(na));return{lat:q[0],lng:q[1]}}
+function parseLen(t){t=String(t||'').trim();if(!t)return NaN;const m=t.match(/^(\d+(?:\.\d+)?)\s*(?:'|ft|feet)?\s*(?:(\d+(?:\.\d+)?)\s*(?:"|in)?)?$/i);return m?+m[1]+(m[2]?+m[2]/12:0):NaN}
+function doCalib(E){
+  calib=false;const raw=E.ft/(S.scale||1),v=parseLen(prompt(`This edge measures ${ftin(E.ft)} on the photo.\nEnter its real length (e.g. 32' 6" or 32.5):`,''));
+  if(!(v>0))return msg('Calibration cancelled.',2500);
+  const sc=v/raw;if(sc<.7||sc>1.3)return msg('That is more than 30% off the photo. Check you tapped the right edge.',5000);
+  S.scale=sc;save();render();msg(`Calibrated: all measurements adjusted ${sc>1?'+':''}${((sc-1)*100).toFixed(1)}%.`,5000)}
 function setTrace(on){
   tracing=on?[]:null;selV=null;$('#bDelV').hidden=true;$('#bTrace').hidden=on;['#bDone','#bUndo','#bCancel'].forEach(s=>$(s).hidden=!on);
   on?map.doubleClickZoom.disable():map.doubleClickZoom.enable();
@@ -311,7 +344,8 @@ function renderRoof(R){
       <p class="mut">Blank pitch = from satellite (shown grey). Type a number like <b>6</b> for 6/12 to override. White arrows point downhill: panels run along them.</p>`;
     if(R.G.some(g=>g.src==='default'))h+=`<div class="warn">Planes marked ⚠ have no satellite pitch and use the default ${SET.defPitch}/12. Type in the real pitch.</div>`;
     h+=`<h2>Edges</h2><table>`+ORDER.filter(t=>R.lf[t]>0).map(t=>`<tr><td><span class="sw" style="background:${TYPES[t].c}"></span>${TYPES[t].n}</td><td class="n">${ftin(R.lf[t])}</td></tr>`).join('')+`</table>
-      <p class="mut">Lengths are true lengths (pitch applied to rakes, hips and valleys). Tap an edge on the map to change its type. Tap a corner to select it, then drag it or delete it.</p>`}
+      <div class="row noprint"><button id="cal" class="${calib?'on':''}">${calib?'Now tap a measured edge…':'Calibrate with a tape measurement'}</button>${(S.scale||1)!==1?`<button id="calr">Reset (${S.scale>1?'+':''}${((S.scale-1)*100).toFixed(1)}%)</button>`:''}</div>
+      <p class="mut">Lengths are true lengths (pitch applied to rakes, hips and valleys). For best accuracy, measure one eave with a tape and calibrate. Tap an edge on the map to change its type. Tap a corner to select it, then drag it or delete it.</p>`}
   if(sol){h+=`<details ${R.G.length?'':'open'}><summary><h2 style="display:inline">Satellite roof data</h2></summary>
     <p class="mut">Google 3D data, ${esc(sol.q||'')} quality${sol.date?', imagery from '+esc(sol.date):''}. Use it as a quick check. Trace the planes for the cut list and trim.</p>
     <table><tr><th>Pitch</th><th>Faces</th><th class="n">Sloped sq ft</th></tr>`+sol.segs.slice().sort((a,b)=>b.area-a.area).map(s=>`<tr><td>${pTxt(Math.tan(s.pitch*Math.PI/180)*12)} <span class="mut">(${s.pitch.toFixed(1)}°)</span></td><td>${s.pitch>1.5?facing(s.az):'flat'}</td><td class="n">${num(s.area*SQFT)}</td></tr>`).join('')+
@@ -322,6 +356,8 @@ function renderRoof(R){
   el.querySelectorAll('[data-pitch]').forEach(inp=>inp.onchange=()=>{const p=S.planes.find(p=>p.id==inp.dataset.pitch),v=parseFloat(inp.value);p.pitch=isNaN(v)?null:v;save();render()});
   el.querySelectorAll('[data-flip]').forEach(b=>b.onclick=()=>{const i=S.planes.findIndex(p=>p.id==b.dataset.flip),g=R.G[i];S.planes[i].eave=(g.ei+1)%g.edges.length;save();render()});
   el.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{S.planes=S.planes.filter(p=>p.id!=b.dataset.del);clean();save();render()});
+  const cb=$('#cal');if(cb)cb.onclick=()=>{calib=!calib;if(calib)msg('Tap the edge you measured (an eave works best).');render()};
+  const cr=$('#calr');if(cr)cr.onclick=()=>{S.scale=1;save();render()};
   const c=$('#clr');if(c)c.onclick=()=>{if(c.dataset.sure){const keep={job:S.job};S=Object.assign(fresh(),keep);save();render()}else{c.dataset.sure=1;c.textContent='Tap again to clear everything'}}}
 
 function renderMat(R){
@@ -354,13 +390,14 @@ function renderSet(){
    <details><summary>How to get a key (about 10 minutes, once)</summary><ol class="steps">
     <li>Go to <a href="https://console.cloud.google.com/" target="_blank" rel="noopener">console.cloud.google.com</a> and sign in with a Google account.</li>
     <li>Create a project, then set up billing. You need a card on file, but normal use for one contractor stays inside the free monthly allowance.</li>
-    <li>Search for <b>Solar API</b> and press Enable. Optional: also enable <b>Geocoding API</b> for better address search.</li>
+    <li>Search for <b>Solar API</b> and press Enable. Also enable <b>Map Tiles API</b> for the sharpest (Google) satellite photos, and optionally <b>Geocoding API</b> for better address search.</li>
     <li>Open <b>APIs &amp; Services → Credentials → Create credentials → API key</b>. Paste it above.</li>
     <li>Recommended: under Quotas, set a daily limit (e.g. 50 requests) so you can never get a surprise bill.</li></ol></details>
    <h2>Panels</h2>
    <label class="f">Panel system<select id="sys"><option value="exposed">Exposed fastener</option><option value="standing">Standing seam</option></select></label>
    <label class="f">Profile<select id="prof"><option value="36">R-panel / PBR (36")</option><option value="24">5V crimp (24")</option><option value="16">Standing seam 16"</option><option value="18">Standing seam 18"</option><option value="c">Custom</option></select></label>
    ${f('cov','Coverage width (in)')}${f('overhang','Added to each panel length (in)')}${f('extraPanels','Extra panels',1)}
+   <label class="f">Square-up corners while tracing (snap to 90°/45°)<input type="checkbox" id="sq" ${SET.square?'checked':''} style="min-height:24px"></label>
    <label class="f">Round satellite pitch to nearest ½/12<input type="checkbox" id="round" ${SET.round?'checked':''} style="min-height:24px"></label>
    ${f('defPitch','Pitch when no data (x/12)')}
    <h2>Trim</h2>${f('trimLen','Trim piece length (ft)')}${f('trimLap','Lap between pieces (in)')}${f('waste','Waste on trim & accessories (%)')}
@@ -370,9 +407,10 @@ function renderSet(){
    ${f('butylRoll','Butyl tape roll (ft)')}${f('sealantPer','LF of trim per sealant tube')}
    <p class="mut">These defaults are typical. Set them to match your supplier and crew, and they stay saved.</p>`;
   $('#sys').value=SET.system;$('#prof').value=['36','24','16','18'].includes(String(SET.cov))?String(SET.cov):'c';
-  $('#key').onchange=e=>{SET.key=e.target.value.trim();saveSet()};
+  $('#key').onchange=e=>{SET.key=e.target.value.trim();SET.gsess=null;saveSet();if(SET.key)setImagery('google')};
   $('#sys').onchange=e=>{SET.system=e.target.value;saveSet();render()};
   $('#prof').onchange=e=>{if(e.target.value!=='c'){SET.cov=+e.target.value;SET.system=SET.cov<=18?'standing':'exposed'}saveSet();render()};
+  $('#sq').onchange=e=>{SET.square=e.target.checked;saveSet()};
   $('#round').onchange=e=>{SET.round=e.target.checked;saveSet();render()};
   $('#iwe').onchange=e=>{SET.iwEaves=e.target.checked;saveSet();render()};
   document.querySelectorAll('[data-s]').forEach(i=>i.onchange=()=>{const v=parseFloat(i.value);if(!isNaN(v)&&v>=0){SET[i.dataset.s]=v;saveSet();render()}})}
